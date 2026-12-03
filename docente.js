@@ -20,7 +20,7 @@ function avisoEspera(p) {
 }
 // Cada préstamo enseña los artículos que faltan por devolver, para no tener que abrirlo, y si alguien los espera
 const liPrestamo = p => `<a class="li" style="align-items:flex-start" href="#prestamo/${encodeURIComponent(p.id)}"><div class="avatar soft">${initials(p.usuario)}</div>
-  <div class="grow stack" style="gap:4px"><div class="row wrap" style="gap:6px;justify-content:space-between"><div class="title">${esc(p.usuario)}</div><span class="row wrap" style="gap:4px">${estadoPrestamo(p)}${esperando(p).length ? '<span class="badge b-violet">Con cola</span>' : ''}${p.devolucion ? '<span class="badge b-info">Cita para devolver</span>' : ''}</span></div>
+  <div class="grow stack" style="gap:4px"><div class="row wrap" style="gap:6px;justify-content:space-between"><div class="title">${esc(p.usuario)}</div><span class="row wrap" style="gap:4px">${estadoPrestamo(p)}${esperando(p).length ? '<span class="badge b-violet">Con cola</span>' : ''}${citaDeEmail(p.email) ? '<span class="badge b-info">Cita para devolver</span>' : ''}</span></div>
     <div class="small muted">${esc(p.asignatura)} · hasta el ${fmt(p.fin)}${pendientes(p).length < p.lineas.length ? ` · ${p.lineas.length - pendientes(p).length} de ${p.lineas.length} devueltos` : ''}</div>
     <div class="small">${pendientes(p).map(l => `<div>· ${esc(l.desc || l.id)} <span class="muted">${esc(l.id)}</span></div>`).join('')}</div>${avisoEspera(p)}</div></a>`;
 const thumbArt = a => `<div class="thumb ph azulejo" ${a && a.foto ? `data-foto="${esc(a.id)}"` : ''} style="aspect-ratio:auto"></div>`;
@@ -40,10 +40,11 @@ async function articuloAlDia(a, valido) {
 function vInicio() {
   // Una sola petición para todo, y lo recibido sirve también para abrir al instante Solicitudes, Préstamos e Incidencias
   alMontar = () => datosAlDia('inicio', async () => {
-    const r = await apiVarias([['prestamos'], ['solicitudes'], ['incidencias']]);
-    ['prestamos', 'solicitudes', 'incidencias'].forEach((k, i) => guardarDatos(k, r[i]));
+    const r = await apiVarias([['prestamos'], ['solicitudes'], ['incidencias'], ['citasDevolucion']]);
+    ['prestamos', 'solicitudes', 'incidencias', 'citasDevolucion'].forEach((k, i) => guardarDatos(k, r[i]));
     return r;
-  }, ([ps, sols, incs]) => {
+  }, ([ps, sols, incs, cds]) => {
+      gs.citasDev = cds || [];
       op.prestamos = ps; gs.lista = sols;
       const retraso = ps.filter(vencido).sort((a, b) => esperando(b).length - esperando(a).length);
       const pend = sols.filter(s => s.estado === 'Pendiente');
@@ -59,7 +60,7 @@ function vInicio() {
       const seccion = (titulo, html, enlace) => html ? `<div class="row"><h2 class="grow">${titulo}</h2>${enlace ? `<a class="small" href="${enlace}" style="color:var(--primary)">Ver todo</a>` : ''}</div><div class="list">${html}</div>` : '';
       const liSol = s => `<a class="li" href="#solicitudes" onclick="gs.tab='${s.estado}'"><div class="avatar soft">${initials(s.usuario)}</div>
         <div class="grow"><div class="title">${esc(s.usuario)}</div><div class="small muted">${s.estado === 'Citada' ? (s.respuestaCita === 'Propuesta' ? 'Propone: ' + fmtCita(s.citaPropuesta) : fmtCita(s.cita)) : `${nArt(s.articulos.length)} · ${fmt(s.desde)}–${fmt(s.hasta)}`}</div></div>${s.estado === 'Citada' ? badgeCita(s) : ESTADO_SOL[s.estado]}</a>`;
-      const devs = ps.filter(p => p.devolucion).sort((a, b) => devUrge(b) - devUrge(a) || String(a.devolucion.solicitada).localeCompare(String(b.devolucion.solicitada)));
+      const devs = ordenCitasDev(gs.citasDev);
       $('#inicioCont').innerHTML = [
         seccion('Citas para devolver material', devs.map(liDevolucion).join(''), '#devoluciones'),
         seccion('Citas a las que no ha acudido el alumno', sinAcudir.map(liSol).join(''), '#solicitudes'),
@@ -298,8 +299,9 @@ function vDevolver() {
     Escaner.montar(anadirDevolucion);
     pintarDevoluciones();
     cargarLibres();
-    datosAlDia('prestamos', () => api('prestamos'), ps => { op.prestamos = ps; $('#devPrestamos').innerHTML = ps.map(liPrestamo).join('') || '<div class="li muted small">No hay préstamos activos</div>'; })
-      .catch(e => errorEn('#devPrestamos', e));
+    const pintarLista = () => { const ps = (op.prestamos || []).slice().sort((a, b) => !!citaDeEmail(b.email) - !!citaDeEmail(a.email)); if ($('#devPrestamos')) $('#devPrestamos').innerHTML = ps.map(liPrestamo).join('') || '<div class="li muted small">No hay préstamos activos</div>'; };
+    datosAlDia('prestamos', () => api('prestamos'), ps => { op.prestamos = ps; pintarLista(); }).catch(e => errorEn('#devPrestamos', e));
+    datosAlDia('citasDevolucion', () => api('citasDevolucion'), cds => { gs.citasDev = cds; if (op.prestamos) pintarLista(); }).catch(() => {});
   };
   return `<div class="stack"><h1>Devolver</h1>
     ${Escaner.html('Escanea cada artículo que vuelve')}
@@ -334,7 +336,8 @@ async function registrarDevoluciones(prestamo) {
     const danos = {};
     Object.keys(op.danos).forEach(id => { danos[id] = op.danos[id].trim() || 'Daño sin describir'; });
     const r = await api('devolver', prestamo ? { prestamo } : { articulos: op.devueltos, danos });
-    toast(`${r.devueltos.length} artículo(s) devuelto(s)${r.incidencias ? ` · ${r.incidencias} incidencia(s) abierta(s)` : ''}`);
+    toast(`${r.devueltos.length} artículo(s) devuelto(s)${r.incidencias ? ` · ${r.incidencias} incidencia(s) abierta(s)` : ''}${avisoCitasCerradas(r)}`);
+    cacheDatos.delete('citasDevolucion');
     op.devueltos = []; op.danos = {};
     await refrescarCatalogo();
     render();
@@ -370,7 +373,7 @@ function vPrestamo(id) {
           <div><div class="muted">Asignatura o motivo</div><b>${esc(p.asignatura)}</b></div>
           ${p.notas ? `<div><div class="muted">Notas</div>${esc(p.notas)}</div>` : ''}
           <div class="muted">Registrado por ${esc(p.docente)} · ${esc(p.id)}</div>
-          ${p.devolucion ? `<a class="callout info" style="display:block;text-decoration:none;color:inherit" href="#devoluciones/${encodeURIComponent(p.id)}"><b>Cita para devolver:</b> ${resumenDev(p)} <span style="color:var(--primary);font-weight:600">Gestionar ›</span></a>` : ''}
+          ${citaDeEmail(p.email) ? `<a class="callout info" style="display:block;text-decoration:none;color:inherit" href="#devoluciones/${encodeURIComponent(citaDeEmail(p.email).id)}"><b>Cita para devolver:</b> ${resumenDev(citaDeEmail(p.email))} <span style="color:var(--primary);font-weight:600">Gestionar ›</span></a>` : ''}
           ${pendientes(p).length ? `<button class="btn ghost sm" style="justify-self:start" onclick='editarPrestamo(${JSON.stringify(p).replace(/'/g, '&#39;')})'>✎ Editar: asignatura, fechas o añadir artículos</button>` : ''}
         </div>
         <div class="list">${p.lineas.map(l => { const a = articulo(l.id); return `<div class="li">${thumbArt(a)}<div class="grow"><div class="title">${esc(l.desc)}</div><div class="small muted">${esc(l.id)}${l.devuelto ? ' · devuelto el ' + fmt(l.devuelto) + (l.estado === 'Con daños' ? ' (con daños)' : '') : ''}</div></div>
@@ -447,7 +450,7 @@ async function guardarPrestamo() {
   }
 }
 async function devolverUno(id) {
-  try { await api('devolver', { articulos: [id] }); toast('Devuelto'); await refrescarCatalogo(); render(); } catch (e) { fallo(e); }
+  try { const r = await api('devolver', { articulos: [id] }); toast('Devuelto' + avisoCitasCerradas(r)); cacheDatos.delete('citasDevolucion'); await refrescarCatalogo(); render(); } catch (e) { fallo(e); }
 }
 
 // ---------- Más ----------
@@ -754,7 +757,7 @@ function vSolicitudesDocente(id) {
   if (id) gs.foco = id;
   alMontar = async () => {
     datosAlDia('solicitudes', () => api('solicitudes'), ls => { gs.lista = ls; pintarSolicitudes(); }).catch(e => errorEn('#solDoc', e));
-    datosAlDia('prestamos', () => api('prestamos'), ps => { gs.prestamos = ps; pintarSolicitudes(); }).catch(e => errorEn('#solDoc', e));
+    datosAlDia('citasDevolucion', () => api('citasDevolucion'), cds => { gs.citasDev = cds; pintarSolicitudes(); }).catch(e => errorEn('#solDoc', e));
   };
   return `<div class="stack"><h1>Solicitudes</h1><div class="chips" id="solTabs" style="flex-wrap:wrap"></div><div class="stack" id="solDoc">${esqueleto(2)}</div></div>`;
 }
@@ -763,8 +766,8 @@ function pintarSolicitudes() {
   const ls = gs.lista || [];
   const cuenta = e => ls.filter(s => s.estado === e).length;
   const atencion = ls.filter(s => necesitaAtencion(s) || citaVencida(s)).length;
-  const devs = (gs.prestamos || []).filter(p => p.devolucion), devAtencion = devs.filter(devUrge).length;
-  $('#solTabs').innerHTML = [['Pendiente', 'Pendientes'], ['Citada', 'Citadas'], ['Devolucion', 'Para devolver']].map(([k, t]) => `<button class="chip ${gs.tab === k ? 'on' : ''}" onclick="gs.tab='${k}';pintarSolicitudes()">${t} · ${k === 'Devolucion' ? (gs.prestamos ? devs.length : '…') : cuenta(k)}${k === 'Citada' && atencion ? ` (${atencion} por gestionar)` : ''}${k === 'Devolucion' && devAtencion ? ` (${devAtencion} por gestionar)` : ''}</button>`).join('');
+  const devs = gs.citasDev || [], devAtencion = devs.filter(devUrge).length;
+  $('#solTabs').innerHTML = [['Pendiente', 'Pendientes'], ['Citada', 'Citadas'], ['Devolucion', 'Para devolver']].map(([k, t]) => `<button class="chip ${gs.tab === k ? 'on' : ''}" onclick="gs.tab='${k}';pintarSolicitudes()">${t} · ${k === 'Devolucion' ? (gs.citasDev ? devs.length : '…') : cuenta(k)}${k === 'Citada' && atencion ? ` (${atencion} por gestionar)` : ''}${k === 'Devolucion' && devAtencion ? ` (${devAtencion} por gestionar)` : ''}</button>`).join('');
   if (gs.tab === 'Devolucion') return pintarCitasDev(devs);
   // Por orden de llegada; las citas con respuesta que pide algo al docente van primero
   const urge = s => necesitaAtencion(s) || !!citaVencida(s);
@@ -781,21 +784,22 @@ function pintarSolicitudes() {
   }
 }
 // ---------- Citas para devolver ----------
-// El alumno pide cita desde Mis préstamos; aquí se le propone día y hora y se gestionan sus respuestas.
-const citaDevP = p => Object.assign({ id: p.id }, p.devolucion);
+// El alumno pide una cita para ir a devolver (sin préstamo ni fecha); aquí se le propone día y hora y se
+// gestionan sus respuestas. Cuando viene, se devuelve lo que traiga en «Devolver» (de uno o varios préstamos).
 // Pide algo al docente: proponer fecha, responder a «no puedo»/«propongo otra» o una cita a la que no vino
-const devUrge = p => !!p.devolucion && (p.devolucion.estado === 'Solicitada' || necesitaAtencion(citaDevP(p)) || !!citaVencida(citaDevP(p)));
-const BADGE_DEV_SOLICITADA = '<span class="badge b-warn">Pide cita: proponer fecha</span>';
-const badgeDev = p => p.devolucion.estado === 'Solicitada' ? BADGE_DEV_SOLICITADA : badgeCita(citaDevP(p));
-const resumenDev = p => { const d = p.devolucion; return d.estado === 'Solicitada' ? `pedida el ${fmt(d.solicitada)}, falta proponer fecha.`
-  : d.respuestaCita === 'Propuesta' ? `el alumno propone el ${fmtCita(d.citaPropuesta)}.` : `${fmtCita(d.cita)}.`; };
-const liDevolucion = p => `<a class="li" href="#devoluciones/${encodeURIComponent(p.id)}"><div class="avatar soft">${initials(p.usuario)}</div>
-  <div class="grow"><div class="title">${esc(p.usuario)}</div><div class="small muted">Devolver ${nArt(pendientes(p).length)} · ${resumenDev(p)}</div></div>${badgeDev(p)}</a>`;
+const devUrge = c => c.estado === 'Solicitada' || necesitaAtencion(c) || !!citaVencida(c);
+const ordenCitasDev = cds => (cds || []).slice().sort((a, b) => devUrge(b) - devUrge(a) || String(a.solicitada).localeCompare(String(b.solicitada)));
+const citaDeEmail = email => (gs.citasDev || []).find(c => c.email === email);
+const avisoCitasCerradas = r => r && r.citasCerradas && r.citasCerradas.length ? ` · cita para devolver cerrada: ${r.citasCerradas.join(', ')}` : '';
+const badgeDev = c => c.estado === 'Solicitada' ? '<span class="badge b-warn">Pide cita: proponer fecha</span>' : badgeCita(c);
+const resumenDev = c => c.estado === 'Solicitada' ? `pedida el ${fmt(c.solicitada)}, falta proponer fecha.`
+  : c.respuestaCita === 'Propuesta' ? `propone el ${fmtCita(c.citaPropuesta)}.` : `${fmtCita(c.cita)}.`;
+const liDevolucion = c => `<a class="li" href="#devoluciones/${encodeURIComponent(c.id)}"><div class="avatar soft">${initials(c.usuario)}</div>
+  <div class="grow"><div class="title">${esc(c.usuario)}</div><div class="small muted">Tiene ${nArt(c.pendientes.length)} sin devolver · ${resumenDev(c)}</div></div>${badgeDev(c)}</a>`;
 function pintarCitasDev(devs) {
-  if (!gs.prestamos) { $('#solDoc').innerHTML = esqueleto(2); return; }
-  const lista = devs.slice().sort((a, b) => devUrge(b) - devUrge(a) || String(a.devolucion.solicitada).localeCompare(String(b.devolucion.solicitada)));
-  $('#solDoc').innerHTML = `<div class="hint" style="margin:0">El alumnado pide cita para devolver desde «Mis préstamos». Propón día y hora; el alumno la acepta, dice que no puede o propone otra fecha, que tienes que confirmar.</div>`
-    + (lista.map(tarjetaDevolucion).join('') || '<p class="muted">No hay citas para devolver.</p>');
+  if (!gs.citasDev) { $('#solDoc').innerHTML = esqueleto(2); return; }
+  $('#solDoc').innerHTML = `<div class="hint" style="margin:0">El alumnado pide cita para devolver desde «Mis préstamos». Propón día y hora; el alumno la acepta, dice que no puede o propone otra fecha, que tienes que confirmar. Cuando venga, devuelve en <a href="#devolver">Devolver</a> lo que traiga.</div>`
+    + (ordenCitasDev(devs).map(tarjetaDevolucion).join('') || '<p class="muted">No hay citas para devolver.</p>');
   observarFotos();
   if (gs.foco) {
     const el = $('#dev-' + CSS.escape(gs.foco));
@@ -804,64 +808,79 @@ function pintarCitasDev(devs) {
     gs.foco = null;
   }
 }
-function tarjetaDevolucion(p) {
-  const d = p.devolucion, s = citaDevP(p), id = esc(p.id), vencida = d.estado === 'Citada' && citaVencida(s);
-  const msg = d.mensajeCita ? ` «${esc(d.mensajeCita)}»` : '';
-  const base = d.respuestaCita === 'Propuesta' && d.citaPropuesta ? new Date(d.citaPropuesta) : null;
+// Lo que tiene pendiente, agrupado por préstamo
+function pendientesDeCita(c) {
+  const grupos = {};
+  c.pendientes.forEach(x => { (grupos[x.prestamo] = grupos[x.prestamo] || { asignatura: x.asignatura, fin: x.fin, arts: [] }).arts.push(x); });
+  return Object.keys(grupos).map(k => { const g = grupos[k], tarde = new Date(g.fin) < hoy() && new Date(g.fin).toDateString() !== hoy().toDateString();
+    return `<div class="small" style="margin-top:4px"><b>${esc(g.asignatura)}</b> · <a href="#prestamo/${encodeURIComponent(k)}" style="color:var(--primary)">${esc(k)}</a> · devolver el ${fmt(g.fin)}${tarde ? ' <span class="badge b-danger">Con retraso</span>' : ''}</div>
+      <div class="list small">${g.arts.map(x => `<div class="li">${miniatura(artPorId(x.articulo))}<div class="grow"><div class="title">${esc(x.desc || x.articulo)}</div><div class="muted">${esc(x.articulo)}</div></div></div>`).join('')}</div>`; }).join('')
+    || '<div class="small muted">No le queda nada pendiente de devolver.</div>';
+}
+function tarjetaDevolucion(c) {
+  const id = esc(c.id), vencida = c.estado === 'Citada' && citaVencida(c);
+  const msg = c.mensajeCita ? ` «${esc(c.mensajeCita)}»` : '';
+  const base = c.respuestaCita === 'Propuesta' && c.citaPropuesta ? new Date(c.citaPropuesta) : null;
   const horaBase = base ? `${String(base.getHours()).padStart(2, '0')}:${String(base.getMinutes()).padStart(2, '0')}` : '10:00';
   let estado;
-  if (d.estado === 'Solicitada') estado = `<div class="callout warn small">Pide cita para devolver desde el <b>${fmt(d.solicitada)}</b>. Propón un día y una hora.</div>`;
-  else if (vencida) estado = `<div class="callout warn small">${vencida === 'retraso' ? `<b>Cita con retraso:</b> era hoy, ${fmtCita(d.cita)}, y aún no ha venido.` : `<b>El alumno no acudió</b> a la cita del ${fmtCita(d.cita)}.`} Cambia la cita o anúlala.</div>`;
+  if (c.estado === 'Solicitada') estado = `<div class="callout warn small">Pide cita para devolver desde el <b>${fmt(c.solicitada)}</b>. Propón un día y una hora.</div>`;
+  else if (vencida) estado = `<div class="callout warn small">${vencida === 'retraso' ? `<b>Cita con retraso:</b> era hoy, ${fmtCita(c.cita)}, y aún no ha venido.` : `<b>El alumno no acudió</b> a la cita del ${fmtCita(c.cita)}.`} Cambia la cita, anúlala o, si ya vino, dala por atendida.</div>`;
   else estado = {
-    '': `<div class="callout violet small">Cita: <b>${fmtCita(d.cita)}</b>. El alumno aún no ha respondido.</div>`,
-    Aceptada: `<div class="callout ok small">Cita confirmada: <b>${fmtCita(d.cita)}</b>.${msg} Cuando venga, registra la devolución.</div>`,
-    Rechazada: `<div class="callout warn small">No puede ir a la cita del <b>${fmtCita(d.cita)}</b>.${msg} Propón otra fecha.</div>`,
-    Propuesta: `<div class="callout warn small stack"><div>No puede ir a la cita del ${fmtCita(d.cita)} y <b>propone el ${fmtCita(d.citaPropuesta)}</b>.${msg}</div>
-      <div class="two"><button class="btn sm" onclick="accionDev('aceptarPropuestaDevolucion', { id: '${id}' }, 'Cita confirmada y alumno avisado')">Aceptar esa fecha</button><button class="btn ghost sm" style="background:#fff" onclick="gs.citandoDev='${id}';pintarSolicitudes()">Proponer otra</button></div></div>`
-  }[d.respuestaCita || ''];
-  const citando = gs.citandoDev === p.id;
+    '': `<div class="callout violet small">Cita: <b>${fmtCita(c.cita)}</b>. El alumno aún no ha respondido.</div>`,
+    Aceptada: `<div class="callout ok small">Cita confirmada: <b>${fmtCita(c.cita)}</b>.${msg} Cuando venga, devuelve lo que traiga.</div>`,
+    Rechazada: `<div class="callout warn small">No puede ir a la cita del <b>${fmtCita(c.cita)}</b>.${msg} Propón otra fecha.</div>`,
+    Propuesta: `<div class="callout warn small stack"><div>No puede ir a la cita del ${fmtCita(c.cita)} y <b>propone el ${fmtCita(c.citaPropuesta)}</b>.${msg}</div>
+      <div class="two"><button class="btn sm" onclick="accionDev('aceptarPropuestaDevolucion', { email: '${esc(c.email)}', id: '${id}' }, 'Cita confirmada y alumno avisado')">Aceptar esa fecha</button><button class="btn ghost sm" style="background:#fff" onclick="gs.citandoDev='${id}';pintarSolicitudes()">Proponer otra</button></div></div>`
+  }[c.respuestaCita || ''];
   return `<div class="card stack" id="dev-${id}">
-    <div class="row"><div class="avatar soft">${initials(p.usuario)}</div><div class="grow" style="min-width:0"><b>${esc(p.usuario)}</b><div class="small muted" style="overflow:hidden;text-overflow:ellipsis">${esc(p.email)}</div></div></div>
-    <div class="row wrap" style="gap:6px">${badgeDev(p)}${estadoPrestamo(p)}</div>
-    <div class="small muted">${esc(p.asignatura)} · devolución prevista el ${fmt(p.fin)}</div>
-    ${d.mensaje ? `<div class="small">Mensaje del alumno: «${esc(d.mensaje)}»</div>` : ''}
+    <div class="row"><div class="avatar soft">${initials(c.usuario)}</div><div class="grow" style="min-width:0"><b>${esc(c.usuario)}</b><div class="small muted" style="overflow:hidden;text-overflow:ellipsis">${esc(c.email)}</div></div></div>
+    <div class="row wrap" style="gap:6px">${badgeDev(c)}</div>
+    ${c.mensaje ? `<div class="small">Mensaje del alumno: «${esc(c.mensaje)}»</div>` : ''}
     ${estado}
-    <div class="list small">${pendientes(p).map(l => { const a = artPorId(l.id); return `<div class="li">${miniatura(a)}<div class="grow"><div class="title">${esc(l.desc || l.id)}</div><div class="muted">${esc(l.id)}</div></div></div>`; }).join('')}</div>
-    ${citando ? `<div class="callout info stack"><b>${d.estado === 'Citada' ? 'Cambiar la cita' : 'Proponer día y hora'}</b>
+    <details><summary class="small" style="cursor:pointer;color:var(--primary);font-weight:600">Tiene ${nArt(c.pendientes.length)} sin devolver</summary>${pendientesDeCita(c)}</details>
+    ${gs.citandoDev === c.id ? `<div class="callout info stack"><b>${c.estado === 'Citada' ? 'Cambiar la cita' : 'Proponer día y hora'}</b>
         <div class="two"><div><label class="f">Día</label><input class="input" type="date" id="devDia" value="${isoDia(base || new Date(Date.now() + 864e5))}"></div><div><label class="f">Hora</label><input class="input" type="time" id="devHora" value="${horaBase}"></div></div>
         <div><label class="f">Mensaje (opcional)</label><textarea class="input" id="devMsgDoc" rows="2"></textarea></div>
         <div class="two"><button class="btn" onclick="citarDevolucion('${id}')">Enviar cita por correo</button><button class="btn ghost" style="background:#fff" onclick="gs.citandoDev=null;pintarSolicitudes()">Cancelar</button></div></div>`
-    : `<div class="three"><button class="btn violet sm" onclick="gs.citandoDev='${id}';pintarSolicitudes()">${d.estado === 'Citada' ? 'Cambiar cita' : 'Proponer fecha'}</button>
-        <a class="btn sm" href="#prestamo/${encodeURIComponent(p.id)}">Registrar devolución</a>
+    : `<div class="two"><button class="btn violet sm" onclick="gs.citandoDev='${id}';pintarSolicitudes()">${c.estado === 'Citada' ? 'Cambiar cita' : 'Proponer fecha'}</button>
+        <a class="btn sm" href="#devolver">Devolver lo que traiga</a></div>
+      <div class="two"><button class="btn ghost sm" onclick="atendidaDevolucion('${id}')">Ya vino: dar por atendida</button>
         <button class="btn danger sm" onclick="anularDevolucion('${id}')">Anular</button></div>
-      <div class="hint">Al devolver todo el préstamo, la cita se cierra sola.</div>`}
+      <div class="hint">La cita se cierra sola al registrar una devolución suya a partir del día de la cita, o cuando ya no le quede nada por devolver.</div>`}
   </div>`;
 }
 async function accionDev(accion, datos, mensaje) {
   const btn = botonPulsado, vecinos = btn ? [...btn.parentElement.querySelectorAll('button')] : [], texto = btn && btn.textContent;
   vecinos.forEach(b => { b.disabled = true; });
   if (btn) btn.textContent = 'Enviando…';
+  const recargar = async () => { try { const cds = await api('citasDevolucion'); guardarDatos('citasDevolucion', cds); gs.citasDev = cds; } catch (x) { gs.citasDev = null; } cacheDatos.delete('inicio'); };
   try {
     await api(accion, datos); toast(mensaje); gs.citandoDev = null;
-    try { const ps = await api('prestamos'); guardarDatos('prestamos', ps); gs.prestamos = ps; } catch (x) { gs.prestamos = null; }
+    await recargar();
     if (location.hash.startsWith('#solicitudes') || location.hash.startsWith('#devoluciones')) pintarSolicitudes();
   } catch (e) {
     vecinos.forEach(b => { b.disabled = false; });
     if (btn) btn.textContent = texto;
     fallo(e);
-    if (e.codigo === 409) { gs.citandoDev = null; try { gs.prestamos = await api('prestamos'); guardarDatos('prestamos', gs.prestamos); pintarSolicitudes(); } catch (x) { /* se verá al recargar */ } }
+    if (e.codigo === 409) { gs.citandoDev = null; await recargar(); pintarSolicitudes(); }
   }
 }
+const citaPorId = id => (gs.citasDev || []).find(c => c.id === id);
 function citarDevolucion(id) {
-  const cita = new Date($('#devDia').value + 'T' + $('#devHora').value);
+  const c = citaPorId(id), cita = new Date($('#devDia').value + 'T' + $('#devHora').value);
   if (isNaN(cita)) return toast('Indica el día y la hora de la cita');
-  accionDev('citarDevolucion', { id, cita: cita.toISOString(), mensaje: $('#devMsgDoc').value }, 'Cita enviada por correo al alumno');
+  accionDev('citarDevolucion', { email: c.email, id, cita: cita.toISOString(), mensaje: $('#devMsgDoc').value }, 'Cita enviada por correo al alumno');
+}
+function atendidaDevolucion(id) {
+  const c = citaPorId(id);
+  if (!confirm(`¿Dar por atendida la cita de ${c.usuario}? Desaparece de la lista sin avisarle. Registra en Devolver lo que haya traído.`)) return;
+  accionDev('cancelarCitaDevolucion', { email: c.email, id, atendida: true }, 'Cita dada por atendida');
 }
 function anularDevolucion(id) {
-  const p = gs.prestamos.find(x => x.id === id);
-  const motivo = prompt(`¿Anular la cita para devolver de ${p.usuario}? Se le avisará por correo. Motivo (opcional):`, '');
+  const c = citaPorId(id);
+  const motivo = prompt(`¿Anular la cita para devolver de ${c.usuario}? Se le avisará por correo. Motivo (opcional):`, '');
   if (motivo === null) return;
-  accionDev('cancelarCitaDevolucion', { id, avisar: true, motivo }, 'Cita anulada y alumno avisado');
+  accionDev('cancelarCitaDevolucion', { email: c.email, id, avisar: true, motivo }, 'Cita anulada y alumno avisado');
 }
 
 // ---------- Cola de cada artículo ----------
