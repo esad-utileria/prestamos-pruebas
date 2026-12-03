@@ -47,8 +47,13 @@ const AYUDA_ALUMNO = [
       <li>El día antes de la devolución te llega un recordatorio. Devuelve el material <b>en el almacén</b>, a un docente, como muy tarde ese día.</li>
       <li>Si te retrasas, el préstamo pasa a <span class="badge b-danger">Devolución con retraso</span> y recibirás avisos cada pocos días hasta que lo devuelvas.</li>
       <li>Si algo se rompe o se estropea, díselo al docente al devolverlo.</li></ul>`],
+  ['Cita para devolver', `
+    <p>Si quieres quedar con el almacén para devolver el material, en <b>Mis préstamos</b> pulsa <b>Solicitar cita para devolver</b> en ese préstamo. Puedes dejar un mensaje (por ejemplo, qué días te vienen mejor), pero <b>no eliges la fecha</b>: se avisa al almacén de utilería y el profesorado te propone un día y una hora.</p>
+    <ul><li>Te llega un correo con la cita y la ves en Mis préstamos. Puedes <b>aceptarla</b>, decir que <b>no puedes ir</b> (explicando por qué) o <b>proponer otra fecha</b>, que el docente tendrá que confirmar.</li>
+      <li>Si ya no la necesitas, pulsa <b>Ya no la necesito</b>.</li>
+      <li>Cuando devuelvas todo el material, la cita se cierra sola. La cita no cambia el día de devolución del préstamo.</li></ul>`],
   ['Mis préstamos', `
-    <p>En <b>Mis préstamos</b> ves tus citas, lo que tienes ahora (con el día de devolución y su estado: «En curso» o «Devolución con retraso») y el historial de lo que ya devolviste.</p>`],
+    <p>En <b>Mis préstamos</b> ves tus citas, lo que tienes ahora (con el día de devolución y su estado: «En curso» o «Devolución con retraso») y el historial de lo que ya devolviste. En cada préstamo puedes <b>solicitar cita para devolver</b>.</p>`],
   ['Mi perfil y el código QR', `
     <ul><li>En <b>Mi perfil</b> tienes tu <b>código QR</b>: enséñalo en el almacén y el docente te selecciona al momento para prestarte material.</li>
       <li>Indica tu <b>especialidad</b> y <b>curso</b>, y si quieres recibir los recordatorios por correo.</li>
@@ -94,6 +99,12 @@ const AYUDA_DOCENTE = [
       <li>«<b>Ya citado para…</b>»: otra persona tiene cita con ese artículo para esas fechas. No se puede citar ni entregar a la vez; rechaza o cambia antes una de las dos.</li>
       <li>«<b>Prestado a… hasta el…</b>»: aún no ha vuelto.</li></ul>
     <p><b>Asignatura:</b> si el alumno escribió una a mano, corrígela antes de citar o aprobar. Puedes <b>añadirla a la lista</b> o usarla <b>solo en este préstamo</b>.</p>`],
+  ['Citas para devolver', `
+    <p>El alumnado puede pedir cita para devolver un préstamo desde «Mis préstamos», sin elegir fecha. Lo ves en <b>Solicitudes → Para devolver</b>, en <b>Inicio</b> («Citas para devolver material»), con la insignia <span class="badge b-info">Cita para devolver</span> en Préstamos activos, y te llega un correo.</p>
+    <ul><li><span class="badge b-warn">Pide cita: proponer fecha</span>: pulsa <b>Proponer fecha</b>, elige día y hora (y un mensaje si quieres) y se envía por correo al alumno.</li>
+      <li>El alumno la <b>acepta</b>, dice que <b>no puede</b> (propón otra con <b>Cambiar cita</b>) o <b>propone otra fecha</b>: pulsa <b>Aceptar esa fecha</b> para confirmarla o propón otra. Su propuesta no vale hasta que la aceptas.</li>
+      <li>Cuando venga, pulsa <b>Registrar devolución</b> (abre el préstamo). Al devolver todo, la cita se cierra sola. <b>Anular</b> la quita y avisa al alumno (por ejemplo, si devolvió solo una parte y no hace falta otra cita).</li>
+      <li>Si la hora pasa y no ha venido, sale «Cita con retraso» o «No acudió a la cita»: cambia la cita o anúlala.</li></ul>`],
   ['Editar una solicitud', `
     <p>En una solicitud pendiente o citada, pulsa <b>✎ Editar</b> para cambiar las <b>fechas</b>, quitar artículos o <b>añadir otros</b> del catálogo («+ Añadir artículos del catálogo»). La asignatura se cambia en el desplegable de la tarjeta. Pulsa <b>Guardar cambios</b>: el alumno recibe un correo con lo que ha cambiado. Si la solicitud ya estaba citada, la cita se mantiene.</p>
     <p>Se comprueba lo mismo que cuando la hace el alumno: no se puede pedir un artículo prestado a otra persona para días anteriores a su vuelta, ni uno citado a otra persona para esos días.</p>`],

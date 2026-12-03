@@ -1,6 +1,6 @@
 // Pantallas del alumnado: solicitudes (crear, editar, cancelar), mis préstamos y perfil con QR.
 
-const sol = { cesta: [], editando: null, borrador: [], motivoOtro: false, lista: null, respondiendo: null, fechas: null };
+const sol = { cesta: [], editando: null, borrador: [], motivoOtro: false, lista: null, respondiendo: null, fechas: null, devPidiendo: null, devRespondiendo: null, prestamos: null };
 const isoDia = d => { const z = new Date(d); return `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}-${String(z.getDate()).padStart(2, '0')}`; };
 const ESTADO_SOL = {
   Pendiente: '<span class="badge b-warn">Pendiente de revisión</span>',
@@ -339,10 +339,99 @@ function vCitaCorreo(id, accion) {
       <a class="btn ghost block" style="background:#fff" href="#solicitud/${encodeURIComponent(id)}">Ver la solicitud u otras opciones</a></div></div>`;
 }
 
+// ---------- Cita para devolver ----------
+// La cita para devolver de un préstamo, con la misma forma que una solicitud citada (sirven citaVencida y los textos de respuesta)
+const citaDev = p => p.devolucion ? Object.assign({ id: p.id }, p.devolucion) : null;
+function bloqueDevolucionAlumno(p) {
+  const id = esc(p.id), d = citaDev(p);
+  if (!d) {
+    if (sol.devPidiendo === p.id) return `<div class="callout info stack"><b>Pedir cita para devolver</b>
+      <div class="small">Se avisará al almacén de utilería de que quieres ir a devolver este material. <b>El profesorado te propondrá un día y una hora</b> por correo y aquí mismo; podrás aceptarla, decir que no puedes o proponer otra fecha, que el docente tendrá que confirmar.</div>
+      <div><label class="f">Mensaje para el almacén (opcional)</label><textarea class="input" id="devMsg" rows="2" placeholder="Ej.: me viene mejor por las tardes"></textarea></div>
+      <div class="two"><button class="btn" id="btnDev" onclick="pedirCitaDevolucion('${id}')">Enviar petición</button><button class="btn ghost" style="background:#fff" onclick="sol.devPidiendo=null;render()">Cancelar</button></div></div>`;
+    return `<button class="btn ghost block" onclick="sol.devPidiendo='${id}';render()">Solicitar cita para devolver</button>`;
+  }
+  if (d.estado === 'Solicitada') return `<div class="callout info stack small"><div><b>Has pedido cita para devolver</b> (el ${fmt(d.solicitada)}). El profesorado te propondrá un día y una hora por correo y aquí mismo.</div>
+    ${d.mensaje ? `<div>Tu mensaje: «${esc(d.mensaje)}»</div>` : ''}
+    <button class="btn ghost sm" style="background:#fff;justify-self:start" onclick="cancelarCitaDevolucion('${id}')">Ya no la necesito</button></div>`;
+  const r = d.respuestaCita || '', vencida = citaVencida(d);
+  let estado = {
+    '': `<b>Te han citado el ${fmtCita(d.cita)}</b> para devolver este material en el almacén. ¿Puedes ir?`,
+    Aceptada: `Cita para devolver confirmada: <b>${fmtCita(d.cita)}</b>. Te esperamos en el almacén.`,
+    Rechazada: `Has indicado que no puedes ir a la cita del ${fmtCita(d.cita)}. El docente te propondrá otra fecha.`,
+    Propuesta: `Has propuesto el <b>${fmtCita(d.citaPropuesta)}</b> en lugar del ${fmtCita(d.cita)}. Falta que el docente lo confirme.`
+  }[r];
+  if (vencida) estado = vencida === 'retraso' ? `Tu cita para devolver era hoy, <b>${fmtCita(d.cita)}</b>. Si no puedes ir, propón otra fecha.`
+    : `<b>No acudiste a la cita para devolver del ${fmtCita(d.cita)}.</b> Propón otra fecha.`;
+  if (sol.devRespondiendo === p.id + ':Propuesta' || sol.devRespondiendo === p.id + ':Rechazada') {
+    const propone = sol.devRespondiendo.endsWith('Propuesta');
+    return `<div class="callout violet stack"><div>${estado}</div><b>${propone ? 'Proponer otra fecha' : 'No puedo ir'}</b>
+      ${propone ? `<div class="two"><div><label class="f">Día</label><input class="input" type="date" id="dDia" value="${isoDia(new Date(Date.now() + 864e5))}" min="${isoDia(new Date())}"></div><div><label class="f">Hora</label><input class="input" type="time" id="dHora" value="10:00"></div></div>
+        <div class="small">El docente tendrá que confirmar la fecha que propongas.</div>` : ''}
+      <div><label class="f">Mensaje para el docente${propone ? ' (opcional)' : ''}</label><textarea class="input" id="dMsg" rows="2" placeholder="${propone ? 'Ej.: ese día tengo ensayo' : 'Explica por qué no puedes ir'}"></textarea></div>
+      <div class="two"><button class="btn" id="btnDev" onclick="responderCitaDevolucion('${id}', '${propone ? 'Propuesta' : 'Rechazada'}')">Enviar</button><button class="btn ghost" style="background:#fff" onclick="sol.devRespondiendo=null;render()">Cancelar</button></div></div>`;
+  }
+  return `<div class="callout violet stack"><div class="row wrap" style="gap:6px"><b>Cita para devolver</b>${badgeCitaAlumno(d)}</div><div>${estado}</div>
+    ${d.mensajeCita ? `<div class="small">Tu mensaje: «${esc(d.mensajeCita)}»</div>` : ''}
+    <div class="row wrap" style="gap:8px">
+      ${r !== 'Aceptada' && !vencida ? `<button class="btn sm" onclick="responderCitaDevolucion('${id}', 'Aceptada')">Acepto la cita</button>` : ''}
+      <button class="btn ghost sm" style="background:#fff" onclick="sol.devRespondiendo='${id}:Propuesta';render()">Proponer otra fecha</button>
+      ${r !== 'Rechazada' ? `<button class="btn ghost sm" style="background:#fff" onclick="sol.devRespondiendo='${id}:Rechazada';render()">No puedo ir</button>` : ''}
+      <button class="btn ghost sm" style="background:#fff" onclick="cancelarCitaDevolucion('${id}')">Ya no la necesito</button>
+    </div></div>`;
+}
+async function accionDevolucionAlumno(accion, datos, mensaje) {
+  const btn = $('#btnDev') || botonPulsadoAlumno; if (btn) btn.disabled = true;
+  try {
+    await api(accion, datos);
+    sol.devPidiendo = null; sol.devRespondiendo = null; cacheDatos.clear();
+    toast(mensaje); if (location.hash.startsWith('#mis')) render(); else ir('mis');
+  } catch (e) { if (btn) btn.disabled = false; sol.devRespondiendo = null; fallo(e); if (e.codigo === 409) { cacheDatos.clear(); render(); } }
+}
+let botonPulsadoAlumno = null;
+document.addEventListener('click', e => { botonPulsadoAlumno = e.target.closest ? e.target.closest('button') : null; }, true);
+function pedirCitaDevolucion(id) {
+  accionDevolucionAlumno('pedirCitaDevolucion', { id, mensaje: $('#devMsg').value.trim() }, 'Petición enviada: el almacén te propondrá día y hora');
+}
+function cancelarCitaDevolucion(id) {
+  if (!confirm('¿Ya no necesitas la cita para devolver? Se avisará al almacén.')) return;
+  accionDevolucionAlumno('cancelarCitaDevolucion', { id }, 'Cita para devolver anulada');
+}
+function responderCitaDevolucion(id, respuesta) {
+  const p = (sol.prestamos || []).find(x => x.id === id), d = p && citaDev(p);
+  const datos = { id, respuesta, cita: d && d.cita };
+  if (respuesta === 'Propuesta') {
+    if (!$('#dDia').value || !$('#dHora').value) return toast('Indica el día y la hora');
+    datos.propuesta = new Date($('#dDia').value + 'T' + $('#dHora').value).toISOString();
+  }
+  if (respuesta !== 'Aceptada') datos.mensaje = $('#dMsg').value.trim();
+  if (respuesta === 'Rechazada' && !datos.mensaje) return toast('Explica al docente por qué no puedes ir');
+  accionDevolucionAlumno('responderCitaDevolucion', datos, { Aceptada: 'Cita aceptada. Te esperamos.', Rechazada: 'Hemos avisado al docente', Propuesta: 'Fecha propuesta: el docente la confirmará' }[respuesta]);
+}
+// Enlaces del correo: #citadev/<préstamo>/aceptar | proponer | nopuedo. Aceptar pide un toque más.
+function vCitaDevCorreo(id, accion) {
+  if (accion === 'proponer' || accion === 'nopuedo') {
+    sol.devRespondiendo = id + ':' + (accion === 'proponer' ? 'Propuesta' : 'Rechazada');
+    setTimeout(() => ir('mis'));
+    return esqueleto(2);
+  }
+  alMontar = async () => {
+    try {
+      const ps = await api('prestamos', { todos: true }); sol.prestamos = ps;
+      const p = ps.find(x => x.id === id), d = p && citaDev(p);
+      $('#citaDev').innerHTML = !d || d.estado !== 'Citada' ? '<div class="callout warn">Este préstamo ya no tiene una cita para devolver pendiente.</div><a class="btn block" href="#mis">Mis préstamos</a>'
+        : `<div class="callout violet stack"><div>Te han citado el <b>${fmtCita(d.cita)}</b> para devolver el material de <b>${esc(p.asignatura)}</b> en el almacén.</div>
+          ${d.respuestaCita === 'Aceptada' ? '<div><b>Ya la habías aceptado.</b> Te esperamos.</div>' : `<button class="btn block" id="btnDev" onclick="responderCitaDevolucion('${esc(id)}', 'Aceptada')">Sí, acepto la cita</button>`}
+          <a class="btn ghost block" style="background:#fff" href="#mis">Ver mis préstamos u otras opciones</a></div>`;
+    } catch (e) { errorEn('#citaDev', e); }
+  };
+  return `<div class="stack"><h1>Cita para devolver</h1><div class="stack" id="citaDev">${esqueleto(2)}</div></div>`;
+}
+
 // ---------- Mis préstamos ----------
 function vMis() {
   alMontar = () => datosAlDia('mis', () => apiVarias([['prestamos', { todos: true }], ['solicitudes', { mias: true }]]), ([ps, ls]) => {
-      sol.lista = ls;
+      sol.lista = ls; sol.prestamos = ps;
       const activos = ps.filter(p => p.lineas.some(l => !l.devuelto)), hist = ps.filter(p => !p.lineas.some(l => !l.devuelto));
       const citas = ls.filter(s => s.estado === 'Citada');
       $('#misCont').innerHTML = `
@@ -350,7 +439,8 @@ function vMis() {
         ${activos.map(p => `<div class="card stack">
           <div class="row"><b class="grow">${esc(p.asignatura)}</b>${new Date(p.fin) < new Date() ? '<span class="badge b-danger">Devolución con retraso</span>' : '<span class="badge b-ok">En curso</span>'}</div>
           <div class="small muted">Devolver antes del <b style="color:var(--ink)">${fmt(p.fin)}</b> · ${nArt(p.lineas.filter(l => !l.devuelto).length)} pendientes</div>
-          <div class="list small">${p.lineas.map(l => `<a class="li" href="#articulo/${encodeURIComponent(l.id)}">${miniatura(artPorId(l.id))}<div class="grow"><div class="title">${esc(l.desc)}</div><div class="muted">${esc(l.id)}</div></div>${l.devuelto ? '<span class="badge b-info">Devuelto</span>' : ''}</a>`).join('')}</div></div>`).join('')
+          <div class="list small">${p.lineas.map(l => `<a class="li" href="#articulo/${encodeURIComponent(l.id)}">${miniatura(artPorId(l.id))}<div class="grow"><div class="title">${esc(l.desc)}</div><div class="muted">${esc(l.id)}</div></div>${l.devuelto ? '<span class="badge b-info">Devuelto</span>' : ''}</a>`).join('')}</div>
+          ${bloqueDevolucionAlumno(p)}</div>`).join('')
           || '<p class="muted">No tienes préstamos en curso.</p>'}
         ${hist.length ? `<h2>Historial</h2><div class="list">${hist.map(p => `<div class="li"><div class="grow"><div class="title">${esc(p.asignatura)}</div><div class="small muted">${fmt(p.inicio)} – ${fmt(p.fin)} · ${nArt(p.lineas.length)}</div></div><span class="badge b-info">Devuelto</span></div>`).join('')}</div>` : ''}`;
       observarFotos();
@@ -388,5 +478,5 @@ async function guardarPerfil() {
 
 Object.assign(VISTAS, {
   mis: () => vMis(), solicitar: () => vSolicitar(null), solicitud: id => vSolicitud(id), escanear: () => vEscanear(), perfil: () => vPerfilCompleto(),
-  cita: id => vCitaCorreo(id, ruta()[2])
+  cita: id => vCitaCorreo(id, ruta()[2]), citadev: id => vCitaDevCorreo(id, ruta()[2])
 });
