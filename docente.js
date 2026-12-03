@@ -765,7 +765,7 @@ function pintarSolicitudes() {
   const atencion = ls.filter(s => necesitaAtencion(s) || citaVencida(s)).length;
   const devs = (gs.prestamos || []).filter(p => p.devolucion), devAtencion = devs.filter(devUrge).length;
   $('#solTabs').innerHTML = [['Pendiente', 'Pendientes'], ['Citada', 'Citadas'], ['Devolucion', 'Para devolver']].map(([k, t]) => `<button class="chip ${gs.tab === k ? 'on' : ''}" onclick="gs.tab='${k}';pintarSolicitudes()">${t} · ${k === 'Devolucion' ? (gs.prestamos ? devs.length : '…') : cuenta(k)}${k === 'Citada' && atencion ? ` (${atencion} por gestionar)` : ''}${k === 'Devolucion' && devAtencion ? ` (${devAtencion} por gestionar)` : ''}</button>`).join('');
-  if (gs.tab === 'Devolucion') return pintarDevoluciones(devs);
+  if (gs.tab === 'Devolucion') return pintarCitasDev(devs);
   // Por orden de llegada; las citas con respuesta que pide algo al docente van primero
   const urge = s => necesitaAtencion(s) || !!citaVencida(s);
   const lista = ls.filter(s => s.estado === gs.tab).sort((a, b) => urge(b) - urge(a) || String(a.creada).localeCompare(String(b.creada)));
@@ -791,7 +791,7 @@ const resumenDev = p => { const d = p.devolucion; return d.estado === 'Solicitad
   : d.respuestaCita === 'Propuesta' ? `el alumno propone el ${fmtCita(d.citaPropuesta)}.` : `${fmtCita(d.cita)}.`; };
 const liDevolucion = p => `<a class="li" href="#devoluciones/${encodeURIComponent(p.id)}"><div class="avatar soft">${initials(p.usuario)}</div>
   <div class="grow"><div class="title">${esc(p.usuario)}</div><div class="small muted">Devolver ${nArt(pendientes(p).length)} · ${resumenDev(p)}</div></div>${badgeDev(p)}</a>`;
-function pintarDevoluciones(devs) {
+function pintarCitasDev(devs) {
   if (!gs.prestamos) { $('#solDoc').innerHTML = esqueleto(2); return; }
   const lista = devs.slice().sort((a, b) => devUrge(b) - devUrge(a) || String(a.devolucion.solicitada).localeCompare(String(b.devolucion.solicitada)));
   $('#solDoc').innerHTML = `<div class="hint" style="margin:0">El alumnado pide cita para devolver desde «Mis préstamos». Propón día y hora; el alumno la acepta, dice que no puede o propone otra fecha, que tienes que confirmar.</div>`
